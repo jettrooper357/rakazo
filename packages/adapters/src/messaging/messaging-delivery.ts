@@ -216,7 +216,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           (run.status === "failed" ||
             (await loadBotMessageContext(this.deps.prisma, run.sourceMessageId))
               ?.repliesToRequest === true);
-        const direct = await this.recordDirectRun(run, false, !news, true);
+        // Keep internal status updates in Rakazo for Telegram-linked owners.
+        const direct = await this.recordDirectRun(run, false, !news, true, true);
         if (direct) lanes.push(direct);
         if ((run.status === "completed" || run.status === "failed") && inTeamChat) {
           const delegated = await this.recordDelegatedReply(run);
@@ -267,6 +268,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     progress: boolean,
     onlyAsks = false,
     unsolicited = false,
+    onlyAsksOnTelegram = false,
   ): Promise<OutboundLane | undefined> {
     // The linked DM is one person's chat: the owner's for a shared chat, the member's for their
     // private chat. Another member's run on this bot, such as a reply to their message_bot, stays
@@ -278,6 +280,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     });
     if (!identity || identity.userId !== run.userId) return undefined;
     if (run.routineReplyIdentityId && identity.id !== run.routineReplyIdentityId) return undefined;
+    onlyAsks ||= onlyAsksOnTelegram && identity.provider === "telegram";
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
     const messages = await this.deps.prisma.message.findMany({
