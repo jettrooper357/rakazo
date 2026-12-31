@@ -1410,6 +1410,48 @@ describe("deliverRun to a 1:1 chat", () => {
   });
 
   it.each<[string, Parameters<typeof peerReply>[1]]>([
+    ["a requested result", { requested: true }],
+    ["a failed run", { requested: false, status: "failed" }],
+  ])("keeps Telegram bot-to-bot %s in the app", async (_label, input) => {
+    const t = setup();
+    linkProvider(t.world, TELEGRAM);
+    peerReply(t.world, input);
+    await t.delivery.deliverRun("run-1");
+
+    expect(t.world.outbound).toEqual([]);
+    expect(t.sendToThread).not.toHaveBeenCalled();
+  });
+
+  it("sends only the pending owner question from a requested Telegram bot-to-bot reply", async () => {
+    const t = setup();
+    linkProvider(t.world, TELEGRAM);
+    peerReply(t.world, {
+      requested: true,
+      status: "waiting_input",
+      replies: [
+        text("m-1", "Internal progress report."),
+        {
+          id: "ask-1",
+          blocks: [{ kind: "ask", text: "Approve the next step?", status: "pending", actions: [] }],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual([expect.stringContaining("Approve the next step?")]);
+    expect(bodies(t).join("")).not.toContain("Internal progress report.");
+  });
+
+  it("still answers direct Telegram user messages normally", async () => {
+    const t = setup();
+    linkProvider(t.world, TELEGRAM);
+    addRun(t.world, { trigger: "messaging", replies: [text("m-1", "Direct answer")] });
+    await t.delivery.deliverRun("run-1");
+
+    expect(bodies(t)).toEqual(["Direct answer"]);
+  });
+
+  it.each<[string, Parameters<typeof peerReply>[1]]>([
     ["a message no request of the bot's asked for", { requested: false }],
     ["another request", { requested: true, intent: "request" }],
   ])("keeps a bot-to-bot reply to %s out of the owner's chat", async (_label, input) => {
